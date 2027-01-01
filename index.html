@@ -67,12 +67,38 @@ const APPROVED_PARAMS_CM={
   "fixed-box":{glassDed:5.6},
   "hinged-door":{sashWDed:3.5,sashHDed:2.8,glassWDed:15.4,glassHDed:17.8,kaabAdjust:0}
 };
+// ALUPCO 50SG library settings are an overlay on curtain geometry only.
+// Allowlist them so saved state can never carry invented profile codes,
+// prices or glass thicknesses; blank stays blank (TO BE CONFIRMED).
+const ALUPCO24_CODES={
+  mullion:new Set(["32498","35408","35416","35514","32376","35404","32457","32458","35521","32377","32497","35430","35513","32490","32393","32379","32469+32470"]),
+  transom:new Set(["35425","32466","35492","35417","35418","32371","35401","32471","32392","35522","32370","35469","35524","35431","35429","32462+32463"]),
+  pressure:new Set(["32374","35454","35506","35428","35438"]),
+  cap:new Set(["32373","32372","35434","35437","35486","35516","35455","35517","35505"])
+};
+function sanitizeAlupco24(value){
+  const raw=(value&&typeof value==="object"&&!Array.isArray(value))?value:{};
+  const pick=(kind,v)=>typeof v==="string"&&ALUPCO24_CODES[kind].has(v)?v:"";
+  const num=(v,max)=>{if(v===""||v==null)return "";const n=Number(v);
+    return Number.isFinite(n)&&n>=0&&n<=max?n:"";};
+  const system=["4-sided","2-sided","semi","conventional"].includes(String(raw.system))?String(raw.system):"";
+  return {system,
+    orientation:["vertical","horizontal"].includes(String(raw.orientation))?String(raw.orientation):"",
+    thermal:system==="semi"?"non":["thermal","non"].includes(String(raw.thermal))?String(raw.thermal):"",
+    mullion:pick("mullion",raw.mullion),transom:pick("transom",raw.transom),
+    pressure:pick("pressure",raw.pressure),cap:pick("cap",raw.cap),
+    glassThicknessMm:num(raw.glassThicknessMm,100),
+    isolator:["11.5","14.5","18.5","20.5"].includes(String(raw.isolator??""))?String(raw.isolator):"",
+    rateBasis:["kg","m"].includes(String(raw.rateBasis))?String(raw.rateBasis):"",
+    rate:num(raw.rate,1000000000)};
+}
 function normalize(value,seen){
   seen=seen||new Set();
   if(!value||typeof value!=="object"||seen.has(value)) return;
   seen.add(value);
   if(Array.isArray(value)){for(const e of value)normalize(e,seen);return;}
   const q=value;
+  if("alupco24" in q) q.alupco24=sanitizeAlupco24(q.alupco24);
   if(q.basis==="open"||q.basis==="gap"||q.basis==="clear") q.basis="frame";
   if(q.clear&&typeof q.clear==="object"&&("hinge" in q.clear||"slide" in q.clear)) q.clear={hinge:0,slide:0};
   else if(typeof q.clear==="number") q.clear=0;
