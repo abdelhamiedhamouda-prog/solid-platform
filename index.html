@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SOLID — منصة التصنيع</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="SOLID — منصة التصنيع — Factory 24 Enterprise">
+<style>
+html,body{margin:0;height:100dvh;background:#f5f6f8;font-family:Tahoma,Arial,sans-serif}
+#msg{display:grid;place-items:center;height:100dvh;color:#1b365d;font-size:16px;text-align:center;padding:16px;box-sizing:border-box}
+iframe{display:block;width:100%;height:100dvh;border:0;background:#f5f6f8}
+button{font:inherit;padding:10px 22px;border-radius:10px;border:1px solid #1b365d;background:#fff;color:#1b365d}
+</style>
+</head>
+<body>
+<div id="msg"><p>جارٍ تحميل SOLID — منصة التصنيع…</p></div>
+<script>
+"use strict";
+// Standalone GitHub Pages shell for the installed Factory 24 platform.
+// The platform file itself runs verbatim in a sandboxed frame; this shell
+// only provides browser-local saving (localStorage, no sync, starts empty)
+// and lazy loading of the heavy payloads from sibling files on first use.
+const PREFIX="solid", COMPANY="SOLID", COUNTS={"factory24": 5, "bundle17": 7, "solver21": 5, "ocr": 17, "dwg": 5};
+const STATE_KEY=PREFIX+"24-github-state-v1";
+const partUrls=(dir)=>Array.from({length:COUNTS[dir]},(_,i)=>dir+"/part-"+String(i).padStart(2,"0")+".txt");
+async function fetchGzipText(urls){
+  // Payload parts are base64 text (UTF-8) so GitHub upload accepts them;
+  // decode base64 first, then gzip, exactly as the binary parts were read.
+  const texts=await Promise.all(urls.map(async(u)=>{
+    const r=await fetch(u); if(!r.ok) throw new Error("HTTP "+r.status+" "+u);
+    return await r.text();
+  }));
+  const b64=texts.join("").replace(/\s+/g,"");
+  const bin=atob(b64);
+  const bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return await new Response(stream).text();
+}
+const payloadPromises=new Map();
+function loadPayload(kind){
+  const dirs={bundle:"bundle17",solver:"solver21",ocr:"ocr",dwg:"dwg"};
+  const dir=dirs[kind]; if(!dir) return Promise.reject(new Error("unknown payload "+kind));
+  let p=payloadPromises.get(kind);
+  if(!p){
+    p=(async()=>{
+      const text=await fetchGzipText(partUrls(dir));
+      if(kind==="bundle") return {html:text};
+      if(kind==="solver") return {text};
+      return JSON.parse(text);
+    })().catch((e)=>{payloadPromises.delete(kind);throw e;});
+    payloadPromises.set(kind,p);
+  }
+  return p;
+}
+const APPROVED_PARAMS_CM={
+  "saraya-jarrar-2":{sashWDed:8,sashWAdd:0.4,sashHDed:6.5,glassWDed:19.6,glassWAdd:1,glassHDed:16.3,screenWAdd:1.6,screenHDed:5.9},
+  "royal-jarrar-2":{sashHDed:8.3,glassWDed:22.4,glassHDed:19.5,screenWAdd:0.3,screenHDed:8},
+  "royal-jarrar-3":{sashWDed:31.9,sashWAdd:13,sashHDed:8.3,glassWDed:11.1,glassHDed:19.5,screenWAdd:0.3,screenHDed:8},
+  "royal-sahab-4":{sashWAdd:6,sashHDed:8.3,glassWDed:11,glassHDed:19.5,screenWAdd:1.6,screenHDed:5.2},
+  "golf-jarrar-2":{sashWDed:16.6,sashHDed:5.8,glassWDed:19.6,glassWAdd:0.8,glassHDed:16.6,screenWAdd:1.6,screenHDed:5.2},
+  "golf-jarrar-3":{sashWDed:18.2,sashHDed:5.8,glassWDed:0.8,glassHDed:16.6,screenWAdd:6,screenHDed:5.2},
+  "golf-jarrar-4":{sashWDed:27.5,sashHDed:5.6,glassWDed:1,glassHDed:16.4,screenWAdd:1.6,screenHDed:5.2},
+  "qallab-fixed-1":{teeDed:4.8,fixedDed:9.2,sashWDed:3.5,sashHDed:8,glassDed:15.4,fixedGlassWDed:5.6,fixedGlassHDed:1,screenWDed:0.2,screenHDed:6.6},
+  "qallab-fixed-2":{teeDed:4.8,fixedDed:13.6,sashWDed:3.5,sashHAdd:1.1,glassDed:15.4,fixedGlassWDed:5.6,fixedGlassHDed:1,screenWDed:0.2,screenHDed:6.6},
+  "fixed-box":{glassDed:5.6},
+  "hinged-door":{sashWDed:3.5,sashHDed:2.8,glassWDed:15.4,glassHDed:17.8,kaabAdjust:0}
+};
+function normalize(value,seen){
+  seen=seen||new Set();
+  if(!value||typeof value!=="object"||seen.has(value)) return;
+  seen.add(value);
+  if(Array.isArray(value)){for(const e of value)normalize(e,seen);return;}
+  const q=value;
+  if(q.basis==="open"||q.basis==="gap"||q.basis==="clear") q.basis="frame";
+  if(q.clear&&typeof q.clear==="object"&&("hinge" in q.clear||"slide" in q.clear)) q.clear={hinge:0,slide:0};
+  else if(typeof q.clear==="number") q.clear=0;
+  if(typeof q.gap==="number"&&(q.sys||q.code)&&("w" in q||"h" in q)) q.gap=0;
+  if("gw" in q||"gh" in q){q.gw=0;q.gh=0;}
+  const checks=(q.checks&&typeof q.checks==="object"&&!Array.isArray(q.checks))?q.checks:{};
+  if(Object.keys(checks).length>0){
+    checks.maxGlassWidthMm=0;checks.maxGlassHeightMm=0;
+    checks.sheetWidthMm=0;checks.sheetHeightMm=0;delete q.sheetV2;
+  }
+  if(Array.isArray(q.items)&&(q.name!==undefined||q.rev!==undefined)){
+    q.bar=5950;q.supply=6000;q.kerf=5;q.trim=0;
+    if(typeof q.rules!=="number"||q.rules<18) q.rules=20;
+  }
+  if(typeof q.sys==="string"&&q.code&&("w" in q||"h" in q)){
+    const approved=APPROVED_PARAMS_CM[q.sys];
+    if(approved){q.params={...approved};q.basis="frame";}
+  }
+  for(const e of Object.values(q)) normalize(e,seen);
+}
+function emptyState(){
+  return {version:24,core:{seq:0,list:[]},pro:{seq:0,doc:null},
+    catalog:{seq:0,doc:null},history:{},prefs:{},snapshots:[],legacyIdMap:{}};
+}
+function loadState(){
+  try{
+    const raw=localStorage.getItem(STATE_KEY);
+    if(!raw) return emptyState();
+    const s=JSON.parse(raw);
+    if(!s||!s.core||!Array.isArray(s.core.list)) return emptyState();
+    const base=emptyState();
+    return {...base,...s,core:{seq:s.core.seq||0,list:s.core.list},
+      pro:s.pro||base.pro,catalog:s.catalog||base.catalog,
+      history:s.history||{},prefs:s.prefs||{},snapshots:s.snapshots||[]};
+  }catch(e){return emptyState();}
+}
+let state=loadState();
+let saveTimer=0;
+function persist(){
+  normalize(state);
+  try{localStorage.setItem(STATE_KEY,JSON.stringify(state));}
+  catch(e){console.error("local save failed",e);}
+  return Promise.resolve();
+}
+function persistSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,400);}
+function buildBackup(){
+  return {enterprise:24,company:PREFIX,at:new Date().toISOString(),
+    data:[["core",{seq:state.core.seq,list:state.core.list}],
+      ["catalog",{seq:state.catalog.seq,doc:state.catalog.doc}],
+      ["pro",{seq:state.pro.seq,doc:state.pro.doc}],
+      ...Object.entries(state.history).map(([id,rows])=>["restore:"+id,rows])],
+    prefs:state.prefs};
+}
+async function handleLocal17(data){
+  const op=String(data.op??"");
+  if(op==="load") return {seq:state.core.seq,list:state.core.list,doc:null};
+  if(op==="save"){
+    const project=data.project;
+    const i=state.core.list.findIndex((p)=>p.id===project.id);
+    if(i>=0){
+      const prev=state.core.list[i];
+      if(prev.rev!==project.rev){
+        const rows=state.history[String(project.id)]??[];
+        rows.push(prev);state.history[String(project.id)]=rows.slice(-5);
+      }
+      state.core.list[i]=project;
+    }else state.core.list.unshift(project);
+    state.core.seq+=1;await persist();return {seq:state.core.seq};
+  }
+  if(op==="delete"){
+    const id=String(data.id??"");
+    state.core.list=state.core.list.filter((p)=>String(p.id)!==id);
+    delete state.history[id];state.core.seq+=1;await persist();
+    return {seq:state.core.seq};
+  }
+  if(op==="proLoad") return {seq:state.pro.seq,doc:state.pro.doc,list:[]};
+  if(op==="proSave"){state.pro.doc=data.doc??null;state.pro.seq+=1;await persist();return {seq:state.pro.seq};}
+  if(op==="catalogLoad") return {seq:state.catalog.seq,doc:state.catalog.doc,list:[]};
+  if(op==="catalogSave"){state.catalog.doc=data.doc??null;state.catalog.seq+=1;await persist();return {seq:state.catalog.seq};}
+  if(op==="history23") return state.history[String(data.id??"")]??[];
+  throw new Error("عملية حفظ غير معروفة");
+}
+async function handleVault(op,value){
+  if(op==="export") return buildBackup();
+  if(op==="list") return state.snapshots.map((s)=>[s.key,s.at]).reverse();
+  if(op==="get"){
+    const snap=state.snapshots.find((s)=>s.key===String(value));
+    if(!snap) throw new Error("نقطة الاستعادة غير موجودة");
+    return snap.data;
+  }
+  if(op==="auto"||op==="restore"){
+    const backup=buildBackup();
+    state.snapshots.push({key:"auto24:"+Date.now(),at:String(backup.at),data:backup});
+    state.snapshots=state.snapshots.slice(-3);
+    if(op==="restore"){
+      const entries=Array.isArray(value&&value.data)?value.data:[];
+      for(const [key,entry] of entries){
+        if(key==="core") state.core={seq:Number(entry.seq??0),list:entry.list??[]};
+        else if(key==="catalog") state.catalog={seq:Number(entry.seq??0),doc:entry.doc??null};
+        else if(key==="pro") state.pro={seq:Number(entry.seq??0),doc:entry.doc??null};
+        else if(key.startsWith("restore:")) state.history[key.slice(8)]=Array.isArray(entry)?entry:[];
+      }
+      const prefs={};
+      for(const [k,v] of Object.entries((value&&value.prefs)||{}))
+        if(typeof v==="string") prefs[k]=v;
+      state.prefs=prefs;
+    }
+    await persist();
+    if(op==="restore") setTimeout(()=>location.reload(),300);
+    return null;
+  }
+  throw new Error("عملية نسخ احتياطي غير معروفة");
+}
+function bootScript(prefs){
+  const prefsJson=JSON.stringify(prefs).replaceAll("</script","<\\/script");
+  return `<script>(()=>{const prefs=${prefsJson};
+const storage={getItem:(k)=>Object.prototype.hasOwnProperty.call(prefs,k)?prefs[k]:null,setItem:(k,v)=>{prefs[k]=String(v);window.parent.postMessage({type:"${PREFIX}24-prefs",prefs},"*")},removeItem:(k)=>{delete prefs[k];window.parent.postMessage({type:"${PREFIX}24-prefs",prefs},"*")},clear:()=>{for(const k of Object.keys(prefs))delete prefs[k];window.parent.postMessage({type:"${PREFIX}24-prefs",prefs},"*")},key:(i)=>Object.keys(prefs)[i]??null,get length(){return Object.keys(prefs).length}};
+window.__${PREFIX}Storage=storage;
+try{Object.defineProperty(window,"localStorage",{value:storage,configurable:true})}catch(e){}
+try{Object.defineProperty(window,"sessionStorage",{value:storage,configurable:true})}catch(e){}
+try{Object.defineProperty(navigator,"serviceWorker",{value:{register:()=>Promise.reject(new Error("offline shell")),getRegistration:()=>Promise.resolve(undefined),getRegistrations:()=>Promise.resolve([]),addEventListener:()=>{},ready:Promise.resolve({})},configurable:true})}catch(e){}
+window.S15={name:"${COMPANY}",role:"admin",preview:true};
+window.LAN24=false;
+window.startDesk24=async()=>{};
+const call=(type,payload)=>new Promise((resolve,reject)=>{const id=Math.random().toString(36).slice(2);const timer=setTimeout(()=>{window.removeEventListener("message",on);reject(new Error("تعذّر الحفظ في المتصفح. أعد المحاولة."))},180000);const on=(e)=>{if(e.data&&e.data.type===type+"-response"&&e.data.id===id){clearTimeout(timer);window.removeEventListener("message",on);if(e.data.error)reject(new Error(e.data.error));else resolve(e.data.result)}};window.addEventListener("message",on);window.parent.postMessage({type,id,...payload},"*")});
+window.local17=(data)=>call("${PREFIX}24-local17",{data});
+window.__${PREFIX}Vault=(op,value)=>call("${PREFIX}24-vault",{op,value});
+window.__${PREFIX}Payload=(kind)=>call("${PREFIX}24-payload",{kind});
+window.addEventListener("message",(e)=>{const d=e.data;if(!d||d.type!=="${PREFIX}24-payload"||!e.source||e.source===window)return;const source=e.source;window.__${PREFIX}Payload(d.kind).then((result)=>source.postMessage({type:"${PREFIX}24-payload-response",id:d.id,result},"*"),(err)=>source.postMessage({type:"${PREFIX}24-payload-response",id:d.id,error:String(err&&err.message||err)},"*"))});
+document.addEventListener("click",(e)=>{const a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;const href=a.getAttribute("href")||"";if(href.startsWith("#")||href.startsWith("blob:")||href.startsWith("data:"))return;e.preventDefault();e.stopPropagation()},true);
+document.addEventListener("submit",(e)=>{e.preventDefault()},true);
+window.open=()=>null;
+})();<\/script>`;
+}
+let frame=null,frameLoads=0,frameGone=false;
+function reply(id,type,result,error){
+  if(frameGone||!frame) return;
+  frame.contentWindow.postMessage({type:type+"-response",id,result,error},"*");
+}
+window.addEventListener("message",(event)=>{
+  if(frameGone||!frame||event.source!==frame.contentWindow) return;
+  const data=event.data;
+  if(!data||typeof data!=="object") return;
+  if(data.type===PREFIX+"24-download"){
+    const blob=data.blob,name=typeof data.name==="string"?data.name:"";
+    if(blob instanceof Blob&&blob.type==="application/pdf"&&blob.size>0&&blob.size<100000000&&name.endsWith(".pdf")){
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;a.download=name.replace(/[\\/:*?"<>|]+/g,"-");
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }
+    return;
+  }
+  if(data.type===PREFIX+"24-prefs"&&data.prefs&&typeof data.prefs==="object"){
+    state.prefs=data.prefs;persistSoon();return;
+  }
+  if(typeof data.id!=="string") return;
+  const id=data.id;
+  if(data.type===PREFIX+"24-local17"&&data.data)
+    handleLocal17(data.data).then((r)=>reply(id,PREFIX+"24-local17",r),
+      (e)=>reply(id,PREFIX+"24-local17",null,e.message));
+  else if(data.type===PREFIX+"24-vault"&&typeof data.op==="string")
+    handleVault(data.op,data.value).then((r)=>reply(id,PREFIX+"24-vault",r),
+      (e)=>reply(id,PREFIX+"24-vault",null,e.message));
+  else if(data.type===PREFIX+"24-payload"&&typeof data.kind==="string")
+    loadPayload(data.kind).then((r)=>reply(id,PREFIX+"24-payload",r),
+      (e)=>reply(id,PREFIX+"24-payload",null,e.message));
+});
+(async()=>{
+  try{
+    const text=await fetchGzipText(partUrls("factory24"));
+    const csp=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src data: blob:; frame-src 'self' data: blob:; form-action 'none'; base-uri 'none'">`;
+    frame=document.createElement("iframe");
+    frame.title="SOLID — منصة التصنيع";
+    frame.setAttribute("allow","camera; fullscreen");
+    frame.allowFullscreen=true;
+    frame.setAttribute("sandbox","allow-scripts allow-downloads allow-modals allow-forms");
+    frame.addEventListener("load",()=>{
+      frameLoads+=1;
+      if(frameLoads>1){
+        frameGone=true;
+        document.body.innerHTML='<div id="msg"><div><p>توقّفت المنصة لحماية بياناتك. أعد فتحها من جديد.</p><button onclick="location.reload()">إعادة التحميل</button></div></div>';
+      }
+    });
+    frame.srcdoc=text.replaceAll("حفظ داخل الحساب","حفظ في هذا المتصفح").replace("<head>","<head>"+csp+bootScript(state.prefs));
+    document.getElementById("msg").replaceWith(frame);
+  }catch(e){
+    console.error(e);
+    document.getElementById("msg").innerHTML='<div><p>تعذّر تحميل المنصة. تحقق من الاتصال وأعد فتحها.</p><button onclick="location.reload()">إعادة التحميل</button></div>';
+  }
+})();
+</script>
+</body>
+</html>
